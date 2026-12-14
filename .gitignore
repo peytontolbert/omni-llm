@@ -18,3 +18,7 @@ data/
 *.wav
 *.mp4
 *.glb
+
+build/
+dist/
+*.egg-info/

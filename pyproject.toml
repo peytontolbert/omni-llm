@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "omni-llm"
+version = "0.1.0"
+license-files = ["licenses/*"]
+description = "Give a language model media generation capabilities through replaceable specialists"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["requests>=2.32,<3"]
+
+[project.optional-dependencies]
+studio = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pydantic>=2.9,<3", "pillow>=10", "soundfile>=0.12", "numpy>=1.26"]
+models = ["huggingface-hub>=0.34,<1"]
+gemma = ["torch>=2.4", "gguf>=0.17", "tokenizers>=0.22,<0.23", "numpy>=1.26", "fastapi>=0.115,<1", "uvicorn>=0.30,<1"]
+
+[project.scripts]
+omni-studio = "omni_llm.studio.serve:main"
+omni-models = "omni_llm.models:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+[tool.setuptools.package-data]
+omni_llm = ["catalog/models.json", "studio/web/*.html", "studio/web/package*.json"]

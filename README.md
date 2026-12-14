@@ -1,85 +1,79 @@
-# Omni Gemma Studio
+# Omni-LLM
 
-Run a local chat for image, video, audio, segmentation and 3D generation. In **Auto**, Gemma 4 12B reads the conversation, chooses a tool and writes its prompt. An explicit selection sends your prompt directly to the specialist. The specialist weights run on your computer and produce the media. The browser can play generated clips, display masks and orbit a textured GLB.
+Give a language model capabilities it lacks. Your LLM handles the conversation and selects a tool. A specialist generates the image, video, 3D mesh, mask, depth map or audio. Use the same runtime from Python or from **Omni-LLM Studio**, the included local chat interface.
 
-## Start the studio
+**The planner and each specialist are independently replaceable.** Our reference configuration pairs Gemma 4 with FLUX, Wan, TRELLIS, F5-TTS and other local models. You can keep any of those choices. This is inference-time composition: the planner and specialists keep their own weights.
 
-Use Python 3.11+, Node.js with npm for the 3D viewer, and FFmpeg with ffprobe for audio/video inputs and video output. The GPU workers target Linux with NVIDIA CUDA. Install a PyTorch build compatible with your GPU and driver before installing the requirements.
+## Use it in a Python project
 
-```bash
-git clone https://github.com/peytontolbert/omni-llm.git
-cd omni-llm
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements-planner.txt
-npm ci
-python models.py list
-python models.py fetch planner
-python serve.py
-```
-
-Open **http://127.0.0.1:7878/** and send a text question in **Auto**. The planner loads on its first text request. Its download is about 7 GB. The GGUF loader expands matrices to FP16 in memory, so allow roughly 24 GB for weights plus working memory. Set `OMNI_PLANNER_DEVICES=cuda:0,cuda:1` to split the planner across GPUs. To use the studio with only explicit media tools, install `requirements.txt`, run `npm ci`, and start `python app.py` instead. Each specialist still needs its own runtime.
-
-### Try a foreground mask
+Install from GitHub with Python 3.11 or newer. The distribution is named `omni-llm` and the Python import is `omni_llm`.
 
 ```bash
-python -m pip install torch onnxruntime
-python models.py list
-python models.py check mask
-python models.py fetch mask
+python -m pip install "omni-llm @ git+https://github.com/peytontolbert/omni-llm.git"
 ```
 
-Accept the publisher’s access terms if prompted and authenticate with `hf auth login` before downloading a gated model. Select the foreground mask in the composer, attach a photo with **＋**, and send “extract the foreground.” The worker returns a binary mask, 16-bit alpha and transparent PNG. The RMBG ONNX worker can run on CPU.
+Point the planner at a running service that implements `POST /v1/chat/completions` with JSON-object response mode. Supply the name of a model your server actually serves.
 
-## Install a capability
+```python
+import os
+from omni_llm import ChatCompletionsPlanner, OmniLLM
 
-`python models.py list` shows the GB required for each capability on an empty model library. `python models.py fetch TOOL` downloads only the files selected for that tool, at the catalog revisions, and checks their SHA-256 hashes. Shared files in the same upstream model directory are reused. `models.json` lists the publisher, revision and files. Model licenses and access conditions apply separately. `python models.py check TOOL` checks Python imports, CUDA and expected source folders. It does not download packages or validate inference quality.
+runtime = OmniLLM(planner=ChatCompletionsPlanner(
+    base_url="http://127.0.0.1:8000/v1",
+    model=os.environ["LLM_MODEL"],
+))
+plan = runtime.plan("Generate an image of a wooden violin on a workbench.")
+if plan.mode == "image":
+    artifacts = runtime.generate("image", plan.prompt, output_dir="outputs/violin-01")
+    print(artifacts[0].path)
+```
 
-| Chat output | Fetch these tool IDs | Inputs or output |
-| --- | --- | --- |
-| Image generation | `image` (FLUX.2 klein 9B) or `z-image` (Z-Image Turbo) | Text to PNG |
-| Wan2.1 AnyFlow or FAR | `video` for text, `far` for image | Caption or image and motion prompt to MP4 |
-| Wan2.2 | `flf`, `animate` or `s2v` | First/last images, aligned pose and face clips, or an image and audio |
-| TRELLIS.2 | `mask` and `mesh` | Image to textured GLB. A caption-only mesh also needs `image` to make the reference. |
-| Hunyuan3D-2mv | `hunyuan` | Front image and optional left, back and right views to GLB |
-| Named or categorical masks | `segment` (SAM 3.1), `detect` (PE Mask R-CNN), `parts` (Sapiens2) | Named instances, COCO instances, or human body part IDs |
-| Matting | `mask` (RMBG), `biref` (BiRefNet), `matte` (Sapiens2) | Foreground or person alpha and cutout |
-| Depth, normals and point clouds | `metric`, `normal`, `relative` | The combined maps mode needs both `metric` and `normal`. Metric scale is a model estimate. |
-| Spatial features | `features` (DINOv3) | Image to a NumPy grid |
-| Audio and music | `sound` (AudioGen), `music` (MusicGen), `separate` (SAM Audio) | Sound effect, music, or target and residual stems |
-| Reference speech | `speech` (F5-TTS) | Supply reference audio you have permission to use, its transcript, and the words to synthesize. |
+This example needs a configured image specialist. The base install supplies routing and the Python API. Install weights and dependencies for the capabilities you use, or supply your own adapters. A planner sees conversation text and input-role names. An external planner endpoint receives that text. An explicit call to `generate` skips planning.
 
-Select the specialist before attaching extra views, audio or driving clips. **Use previous media** reuses inputs from the same conversation. For large tasks, put the planner and media worker on separate GPUs or start the explicit-tools-only server to leave the GPU available for generation.
+## Replace one model
 
-## Specialist runtimes
+Pass `specialists={"image": Specialist("My image model", render)}` to `OmniLLM`. The same pattern works for speech, mesh generation and the other capability IDs. A render function receives the prompt, named input paths (plus reference transcript text for speech), a new output directory, and a seed. It writes files there and returns `Artifact(path, label, kind)` objects. For example, an image uses kind `image`, a WAV uses `audio`, and a GLB uses `mesh`. Use `file` for arrays and other downloadable data.
 
-Install dependencies for the workers you select into the Python environment that starts the studio. The workers use local checkpoints. For a tool that needs upstream code, clone the indicated repository under `OMNI_SOURCES`, check out the revision, and follow its inference dependency instructions, including any native extension builds.
+The [working adapter example](examples/custom_runtime.py) assigns Z-Image Turbo to the primary image tool and uses a configurable chat endpoint for planning. Its remaining capabilities use the reference workers. For a planner with a different API, pass a callable accepting a list of role/content messages and returning a dictionary with `mode`, `prompt`, `reply` and boolean `use_image`.
 
-| Tool | Source checkout directory and tested revision |
+Call a tool directly when your application already knows the task:
+
+```python
+artifacts = runtime.generate("speech", "Welcome to the studio.",
+    inputs={"audio": "reference.wav", "transcript": "Words in the recording."},
+    output_dir="outputs/greeting-01", seed=42)
+```
+
+Use a fresh output path per call. Image-conditioned video dispatches to `far`; text-to-video uses `video`. The combined `maps` capability uses `metric` and `normal`, or you can replace `maps` outright. Custom adapters run in the calling process and control their own dependencies and device placement. Bundled workers run in isolated subprocesses.
+
+## Run the studio
+
+For the [reference setup](docs/reference.md), clone the repository and run:
+
+```bash
+python -m pip install ".[studio,models,gemma]"
+omni-studio --install-viewer
+omni-models list
+omni-models fetch planner
+omni-studio
+```
+
+Open **http://127.0.0.1:7878/**. Install individual media models from the reference catalog and their inference dependencies before using those tools. The 3D viewer installation uses npm. To use explicit tools alone, install the `studio` extra and run `omni-studio --tools-only`.
+
+To launch the same interface with your choices, expose a no-argument factory in an importable Python module. It must return an `OmniLLM` instance. For the included example, set `LLM_BASE_URL`, `LLM_MODEL` and `IMAGE_CHECKPOINT` and run this from the repository root with the studio and adapter dependencies installed:
+
+```bash
+PYTHONPATH=examples OMNI_FACTORY=custom_runtime:create omni-studio
+```
+
+The studio uses your factory for automatic routing, explicit tool selections and multi-step jobs. A custom planner lets you omit the Gemma extra and checkpoint. `omni-models` manages the bundled reference catalog. Your adapters manage their own checkpoints.
+
+## Repository layout
+
+| Directory | Contents |
 | --- | --- |
-| Wan2.1 | [NVlabs/AnyFlow](https://github.com/NVlabs/AnyFlow) as `AnyFlow` at `4574824f514f` |
-| Wan2.2 | [ModelTC/LightX2V](https://github.com/ModelTC/LightX2V) as `LightX2V` at `863c9e848f8e` |
-| Hunyuan / TRELLIS | [Hunyuan3D-2](https://github.com/Tencent-Hunyuan/Hunyuan3D-2) as `Hunyuan3D-2` at `f8db63096c82`, or [TRELLIS.2](https://github.com/microsoft/TRELLIS.2) as `TRELLIS.2` at `75fbf0183001` including its compiled mesh extensions |
-| SAM / PE detection | [sam3](https://github.com/facebookresearch/sam3) as `sam3` at `2345a4ad109a`, or [perception_models](https://github.com/facebookresearch/perception_models) as `perception_models` at `3e352cca6606` with Detectron2 |
-| Sapiens2 / HyDEN | [sapiens2](https://github.com/facebookresearch/sapiens2) as `sapiens2` at `7e5bae88456a`, or [metadepth](https://github.com/facebookresearch/metadepth) as `metadepth` at `810b77c3e567`. Metric point-cloud export also uses trimesh. |
-| SAM Audio | [sam-audio](https://github.com/facebookresearch/sam-audio) as `sam-audio` at `bb4c6999d267`, [dacvae](https://github.com/facebookresearch/dacvae) as `dacvae` at `414c20785fc3`, and `perception_models` as above |
-| AudioGen | [julius](https://github.com/adefossez/julius) as `julius` at `2ff87901b084`, or install julius into the environment |
-
-The FLUX and Z-Image workers need a Diffusers build that exposes `Flux2KleinPipeline` and `ZImagePipeline` respectively. Other reference versions used by the media integrations include Transformers 4.57.6, Accelerate 1.5.2, F5-TTS 0.6.2 and Vocos 0.1.0. For example, for MusicGen install `transformers==4.57.6 sentencepiece torch` and run `python models.py check music`.
-
-## Storage and configuration
-
-The default base is `$XDG_DATA_HOME/omni-llm`, or `~/.local/share/omni-llm`. Set overrides before starting the studio or fetching models.
-
-| Variable | Default or purpose |
-| --- | --- |
-| `OMNI_MODELS` | `models/` under the base. Checkpoints follow `<publisher>/<repository>/...` inside it. |
-| `OMNI_SOURCES` | `sources/` under the base for optional specialist checkouts |
-| `OMNI_CHAT_DATA` | `studio/` under the base. Contains conversations, uploads, generated artifacts, job logs and caches. |
-| `OMNI_GGUF`, `OMNI_TOKENIZER` | Override the planner checkpoint and matching tokenizer installed by `fetch planner`. |
-| `OMNI_PLANNER_DEVICES` | Comma-separated PyTorch devices. Defaults to the first CUDA device when available, otherwise CPU. |
-| `OMNI_CHAT_GPU` | Visible CUDA device(s) for specialist processes. Defaults to the launching environment. |
-| `OMNI_CHAT_PORT`, `OMNI_PLANNER_PORT` | Loopback ports 7878 and 7880 |
-| `OMNI_THREE_DIR` | Override the Three.js package installed by `npm ci`. |
-
-Each conversation is stored locally. The browser keeps recent conversation IDs and titles in local storage. Run this as a single-user loopback application. The specialist workers and planner run inference locally after you download the selected checkpoints. The media workers retain their upstream license notices in [licenses](licenses/).
+| `src/omni_llm/` | Importable runtime, planner interface, artifact and specialist contracts |
+| `src/omni_llm/reference/` | Bundled Gemma planner and media inference workers |
+| `src/omni_llm/catalog/` | Pinned reference model files and download sizes |
+| `src/omni_llm/studio/` | Local HTTP app, chat UI and 3D viewer |
+| `examples/`, `docs/`, `tests/` | Adapter example, reference setup and regression tests |
