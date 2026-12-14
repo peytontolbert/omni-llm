@@ -10,7 +10,7 @@ from transformers import (
     MusicgenForCausalLM,
     T5EncoderModel,
 )
-from omni_llm.config import MODELS, SOURCES as RUNTIME
+from omni_llm.config import checkpoint_path, SOURCES as RUNTIME
 
 
 def decoder_weights(weights):
@@ -73,14 +73,14 @@ def generate(prompt):
     sys.path.insert(0, str(RUNTIME / "julius"))
     from encodec.modules.seanet import SEANetDecoder
 
-    model_dir = MODELS / "facebook/audiogen-medium"
+    model_dir = checkpoint_path("facebook/audiogen-medium")
     lm = torch.load(
         model_dir / "state_dict.bin", mmap=True, map_location="cpu", weights_only=False
     )
     cfg = OmegaConf.create(lm["xp.cfg"])
     spec = cfg.transformer_lm
     weights = lm["best_state"]
-    t5 = os.getenv("AUDIOGEN_T5", str(MODELS / "google-t5/t5-large"))
+    t5 = os.getenv("AUDIOGEN_T5", str(checkpoint_path("google-t5/t5-large")))
     tokenizer = AutoTokenizer.from_pretrained(t5, local_files_only=True)
     encoder = (
         T5EncoderModel.from_pretrained(t5, local_files_only=True, dtype=torch.float16)

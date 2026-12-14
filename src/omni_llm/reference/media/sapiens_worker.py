@@ -6,12 +6,12 @@ import sys
 import types
 
 import os
-from omni_llm.config import MODELS, SOURCES as RUNTIME
+from omni_llm.config import checkpoint_path, SOURCES as RUNTIME
 
 SOURCE=Path(os.environ.get('SAPIENS2_SOURCE', RUNTIME / 'sapiens2'))
 TASKS={
- 'matting':('configs/matting/gss_p3m_metasim/sapiens2_1b_matting_gss_p3m_metasim-1024x768.py',MODELS/'facebook/sapiens2-matting-1b/sapiens2_1b_matting.safetensors'),
- 'seg':('configs/seg/shutterstock_goliath/sapiens2_0.4b_seg_shutterstock_goliath-1024x768.py',MODELS/'facebook/sapiens2-seg-0.4b/sapiens2_0.4b_seg.safetensors')}
+ 'matting':('configs/matting/gss_p3m_metasim/sapiens2_1b_matting_gss_p3m_metasim-1024x768.py',checkpoint_path('facebook/sapiens2-matting-1b/sapiens2_1b_matting.safetensors')),
+ 'seg':('configs/seg/shutterstock_goliath/sapiens2_0.4b_seg_shutterstock_goliath-1024x768.py',checkpoint_path('facebook/sapiens2-seg-0.4b/sapiens2_0.4b_seg.safetensors'))}
 
 def source_imports(task):
  # Real upstream leaf modules, selectively imported in a fresh subprocess.

@@ -12,7 +12,7 @@ import threading
 import uuid
 from pydantic import field_validator
 from .input_media import store_media
-from omni_llm.specialists import TOOLS, FIELDS, OPTIONAL
+from omni_llm.specialists import FIELDS, OPTIONAL
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -21,7 +21,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
 from omni_llm.config import DATA_DIR
-from omni_llm.runtime import MODES, OmniLLM
+from omni_llm.runtime import OmniLLM
 
 HERE = Path(__file__).resolve().parent / "web"
 DATA = DATA_DIR / "conversations"
@@ -30,8 +30,10 @@ DATA.mkdir(parents=True, exist_ok=True)
 
 def configured_runtime():
     factory = os.getenv("OMNI_FACTORY")
+    if factory and os.getenv("OMNI_CONFIG"):
+        raise ValueError("Select either OMNI_CONFIG or OMNI_FACTORY")
     if not factory:
-        return OmniLLM()
+        return OmniLLM.from_config()
     module, name = factory.split(":", 1)
     runtime = getattr(import_module(module), name)()
     if not isinstance(runtime, OmniLLM):
@@ -56,7 +58,7 @@ class Turn(BaseModel):
     @field_validator("mode")
     @classmethod
     def valid_mode(cls, value):
-        if value not in ("auto", *MODES):
+        if value not in ("auto", *runtime.modes):
             raise ValueError("Unknown output mode")
         return value
 
@@ -142,7 +144,7 @@ def run_turn(d, jid):
                 assets.append(dict(path=str(asset.path.relative_to(d)), label=asset.label, kind=asset.kind))
 
         paths = {k: (v if k == "transcript" else str(d / v)) for k, v in fields.items()}
-        use_source = item.get("upload") or wants_ref or chosen in TOOLS or item["requested"] in ("mask", "maps")
+        use_source = item.get("upload") or wants_ref or chosen in runtime.tools or item["requested"] in ("mask", "maps")
         if source and use_source:
             paths["image"] = str(source)
         if chosen == "mesh":
@@ -159,7 +161,7 @@ def run_turn(d, jid):
                 raise ValueError("Mesh preparation needs a cutout image from the foreground specialist")
             collect([cutout])
             paths["image"] = str(cutout.path)
-        required = TOOLS[chosen][1] if chosen in TOOLS else ["image"] if chosen in ("mask", "maps") else []
+        required = runtime.tools[chosen][1] if chosen in runtime.tools else ["image"] if chosen in ("mask", "maps") else []
         missing = [FIELDS.get(k, "Reference image") for k in required if k not in paths]
         if missing:
             change(status="done", progress="", reply="Attach: " + ", ".join(missing) + ".")
@@ -190,7 +192,7 @@ async def local_only(request, call_next):
 def catalog():
     return {
         k: dict(name=runtime.name(k), required=v[1], optional=OPTIONAL.get(k, []))
-        for k, v in TOOLS.items()
+        for k, v in runtime.tools.items()
     }
 
 

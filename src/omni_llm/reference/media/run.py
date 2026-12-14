@@ -7,19 +7,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from omni_llm.config import MODELS, SOURCES as RUNTIME
+from omni_llm.config import checkpoint_path, SOURCES as RUNTIME
 
 
 def textured_mesh(image, out, seed):
     import o_voxel
     from trellis2.pipelines import Trellis2ImageTo3DPipeline as Pipeline, rembg
 
-    root = MODELS / "microsoft/TRELLIS.2-4B"
+    root = checkpoint_path("microsoft/TRELLIS.2-4B")
     config = json.loads((root / "pipeline.json").read_text())
     args = config["args"]
-    args["models"] = {key: str((MODELS if name.startswith("microsoft/") else root) / name)
+    args["models"] = {key: str(checkpoint_path(name) if name.startswith("microsoft/") else root / name)
                       for key, name in args["models"].items() if "1024" not in key}
-    args["image_cond_model"]["args"]["model_name"] = str(MODELS / "facebook/dinov3-vitl16-pretrain-lvd1689m")
+    args["image_cond_model"]["args"]["model_name"] = str(checkpoint_path("facebook/dinov3-vitl16-pretrain-lvd1689m"))
     with TemporaryDirectory() as tmp, patch.object(rembg, "BiRefNet", return_value=None):
         Path(tmp, "pipeline.json").write_text(json.dumps(config))
         pipe = Pipeline.from_pretrained(tmp)
@@ -42,7 +42,7 @@ MAP_REPOS = {
 
 
 def map_checkpoint(mode):
-    directory = MODELS / "facebook" / MAP_REPOS[mode]
+    directory = checkpoint_path("facebook/" + MAP_REPOS[mode])
     paths = list(directory.glob("*.pth"))
     if len(paths) != 1:
         raise FileNotFoundError(f"Expected one checkpoint in {directory}. Run: omni-models fetch {mode}")
@@ -69,7 +69,7 @@ def render(mode, prompt, paths, out, seed):
         from diffusers import ZImagePipeline
 
         pipe = ZImagePipeline.from_pretrained(
-            MODELS / "Tongyi-MAI/Z-Image-Turbo", torch_dtype=torch.bfloat16, local_files_only=True
+            checkpoint_path("Tongyi-MAI/Z-Image-Turbo"), torch_dtype=torch.bfloat16, local_files_only=True
         )
         pipe.enable_model_cpu_offload()
         image = pipe(prompt=prompt, width=512, height=512, num_inference_steps=9,
@@ -78,7 +78,7 @@ def render(mode, prompt, paths, out, seed):
     if mode == "image":
         from omni_llm.reference.media.dense import load_text
         from diffusers import Flux2KleinPipeline
-        root = MODELS / "black-forest-labs/FLUX.2-klein-9B"
+        root = checkpoint_path("black-forest-labs/FLUX.2-klein-9B")
         encoder, tok = load_text(root)
         embedding = Flux2KleinPipeline._get_qwen3_prompt_embeds(encoder, tok, [prompt], max_sequence_length=128).cpu()
         del encoder, tok
@@ -105,12 +105,12 @@ def render(mode, prompt, paths, out, seed):
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 4
         providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in ort.get_available_providers()]
-        session = ort.InferenceSession(str(MODELS / "briaai/RMBG-2.0/onnx/model_fp16.onnx"), opts, providers=providers)
+        session = ort.InferenceSession(str(checkpoint_path("briaai/RMBG-2.0/onnx/model_fp16.onnx")), opts, providers=providers)
         return alpha_outputs(image, matte(session, image), out)
     if mode == "features":
         from transformers import AutoImageProcessor, AutoModel
         import numpy as np
-        root = MODELS / "facebook/dinov3-vitl16-pretrain-lvd1689m"
+        root = checkpoint_path("facebook/dinov3-vitl16-pretrain-lvd1689m")
         model = AutoModel.from_pretrained(root, local_files_only=True).eval().cuda()
         inputs = AutoImageProcessor.from_pretrained(root, local_files_only=True)(images=image, return_tensors="pt").to("cuda")
         tokens = model(**inputs).last_hidden_state[0, 1 + model.config.num_register_tokens:]

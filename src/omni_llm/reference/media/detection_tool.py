@@ -4,7 +4,7 @@ import os
 import sys
 import torch
 import numpy as np
-from omni_llm.config import MODELS, SOURCES as RUNTIME
+from omni_llm.config import checkpoint_path, SOURCES as RUNTIME
 
 
 def detect(image):
@@ -20,7 +20,7 @@ def detect(image):
     )
     model = instantiate(cfg.model).eval()
     checkpoint = torch.load(
-        MODELS / "facebook/PE-Detection/mask_rcnn_PEspatial_G_coco36ep.pth",
+        checkpoint_path("facebook/PE-Detection/mask_rcnn_PEspatial_G_coco36ep.pth"),
         map_location="cpu",
         weights_only=True,
         mmap=True,

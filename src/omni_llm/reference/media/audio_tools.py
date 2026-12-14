@@ -3,7 +3,7 @@
 from pathlib import Path
 import soundfile as sf
 import torch
-from omni_llm.config import MODELS
+from omni_llm.config import checkpoint_path
 
 
 def run(mode, prompt, paths, out, seed):
@@ -11,7 +11,7 @@ def run(mode, prompt, paths, out, seed):
     if mode == "music":
         from transformers import AutoProcessor, MusicgenForConditionalGeneration
 
-        ckpt = MODELS / "facebook/musicgen-small"
+        ckpt = checkpoint_path("facebook/musicgen-small")
         processor = AutoProcessor.from_pretrained(ckpt, local_files_only=True)
         model = (
             MusicgenForConditionalGeneration.from_pretrained(
@@ -41,9 +41,9 @@ def run(mode, prompt, paths, out, seed):
         ]
     elif mode == "speech":
         from f5_tts.api import F5TTS
-        root = MODELS / "SWivid/F5-TTS/F5TTS_Base"
+        root = checkpoint_path("SWivid/F5-TTS/F5TTS_Base")
         engine = F5TTS(ckpt_file=str(root / "model_1200000.safetensors"),
-                       vocab_file=str(root / "vocab.txt"), local_path=str(MODELS / "charactr/vocos-mel-24khz"))
+                       vocab_file=str(root / "vocab.txt"), local_path=str(checkpoint_path("charactr/vocos-mel-24khz")))
         engine.infer(ref_file=paths["audio"], ref_text=paths["transcript"], gen_text=prompt,
                      file_wave=str(out / "audio.wav"), seed=seed)
         return [("audio.wav", "Synthesized speech", "audio")]

@@ -2,6 +2,8 @@
 
 The bundled configuration uses Gemma 4 12B for planning and dedicated local models for generation. The [project guide](../README.md) explains how to substitute either side.
 
+Use `omni-models init models.toml` to copy these reference selections into an editable file. See [Choose models in a config file](../README.md#choose-models-in-a-config-file) for switching checkpoints and backends.
+
 ## Start the studio
 
 Use Python 3.11+, Node.js with npm for the 3D viewer, and FFmpeg with ffprobe for audio/video inputs and video output. The GPU workers target Linux with NVIDIA CUDA. Install a PyTorch build compatible with your GPU and driver before installing the requirements.

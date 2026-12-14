@@ -1,7 +1,7 @@
 """Use the locally stored bidirectional Wan2.1 AnyFlow text-to-video weights."""
 
 from pathlib import Path
-from omni_llm.config import MODELS, SOURCES as RUNTIME
+from omni_llm.config import checkpoint_path, SOURCES as RUNTIME
 import os
 import sys
 import torch
@@ -28,14 +28,14 @@ def render(prompt, seed, path, source_image=None):
         pipeline_cls = FARWanAnyFlowPipeline
         ckpt = Path(
             os.getenv(
-                "OMNI_WAN_I2V_MODEL", str(MODELS / "nvidia/AnyFlow-FAR-Wan2.1-1.3B-Diffusers")
+                "OMNI_WAN_I2V_MODEL", str(checkpoint_path("nvidia/AnyFlow-FAR-Wan2.1-1.3B-Diffusers"))
             )
         )
     else:
         pipeline_cls = WanAnyFlowPipeline
         ckpt = Path(
             os.getenv(
-                "OMNI_WAN_MODEL", str(MODELS / "nvidia/AnyFlow-Wan2.1-T2V-1.3B-Diffusers")
+                "OMNI_WAN_MODEL", str(checkpoint_path("nvidia/AnyFlow-Wan2.1-T2V-1.3B-Diffusers"))
             )
         )
     dt = torch.bfloat16

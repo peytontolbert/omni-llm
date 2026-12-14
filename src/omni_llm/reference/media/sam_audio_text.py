@@ -12,7 +12,7 @@ import json
 import torch
 import soundfile as sf
 from safetensors import safe_open
-from omni_llm.config import MODELS, SOURCES as RUNTIME
+from omni_llm.config import checkpoint_path, SOURCES as RUNTIME
 
 
 def package(name, path):
@@ -101,7 +101,7 @@ def separate(path, prompt):
         def __init__(self, cfg):
             torch.nn.Module.__init__(self)
             # The local MusicGen release includes the frozen t5-base encoder.
-            root = MODELS / "facebook/musicgen-small"
+            root = checkpoint_path("facebook/musicgen-small")
             spec = json.loads((root / "config.json").read_text())["text_encoder"]
             if spec["_name_or_path"] != cfg.name:
                 raise ValueError("Unexpected SAM Audio text encoder")
@@ -151,7 +151,7 @@ def separate(path, prompt):
             T5TextEncoder=TextEncoder,
         ),
     )
-    root = MODELS / "facebook/sam-audio-base"
+    root = checkpoint_path("facebook/sam-audio-base")
     cfg = json.loads((root / "config.json").read_text())
     cfg.update(text_ranker=None, visual_ranker=None, span_predictor=None)
     model = module.SAMAudio(SAMAudioConfig(**cfg))

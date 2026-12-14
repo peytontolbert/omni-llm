@@ -12,6 +12,7 @@ import requests
 
 from .config import PLANNER_PORT
 from .specialists import TOOLS
+from .profile import Profile, load_profile
 
 MODES = ("chat", "image", "video", "mesh", "mask", "maps", *TOOLS)
 GENERAL = {
@@ -76,13 +77,25 @@ class ChatCompletionsPlanner:
 
 
 class OmniLLM:
+    @classmethod
+    def from_config(cls, path=None):
+        """Use the selected TOML file, OMNI_CONFIG, or the built-in reference setup."""
+        return load_profile(path).runtime()
+
     def __init__(
         self,
         planner: Callable | None = None,
         *,
         planner_name: str | None = None,
         specialists: Mapping[str, Specialist] | None = None,
+        profile: Profile | None = None,
     ):
+        self.profile = profile or Profile()
+        self.tools = dict(TOOLS)
+        for key, spec in self.profile.capabilities.items():
+            if key not in GENERAL:
+                self.tools[key] = (spec.name, list(spec.required), spec.description)
+        self.modes = (*MODES, *(k for k in self.tools if k not in MODES))
         self.planner = planner
         self.planner_name = planner_name or (
             getattr(planner, "model", "Custom planner")
@@ -90,12 +103,14 @@ class OmniLLM:
             else "Gemma 4 12B IT · local GGUF"
         )
         self.specialists = dict(specialists or {})
-        if unknown := self.specialists.keys() - (GENERAL.keys() | TOOLS.keys()):
+        if unknown := self.specialists.keys() - (GENERAL.keys() | self.tools.keys()):
             raise ValueError(f"Unknown capabilities: {', '.join(sorted(unknown))}")
 
     def name(self, capability: str) -> str:
         if capability in self.specialists:
             return self.specialists[capability].name
+        if capability in self.profile.capabilities:
+            return self.profile.capabilities[capability].name
         return TOOLS[capability][0] if capability in TOOLS else GENERAL[capability]
 
     def plan(
@@ -107,16 +122,17 @@ class OmniLLM:
         has_image: bool = False,
         roles: Sequence[str] = (),
     ) -> Plan:
-        if mode not in ("auto", *MODES):
+        if mode not in ("auto", *self.modes):
             raise ValueError(f"Unknown mode: {mode}")
         if mode not in ("auto", "chat"):
             return Plan(mode, text, "", has_image)
         descriptions = " ".join(
-            f"{key} ({self.name(key)}): {desc}" for key, (_, _, desc) in TOOLS.items()
+            f"{key} ({self.name(key)}): {desc}"
+            for key, (_, _, desc) in self.tools.items()
         )
         system = (
             "You are Omni-LLM, a creative assistant. Return exactly one JSON object with the keys "
-            f"mode (one of {', '.join(MODES)}), prompt (complete specialist instructions), "
+            f"mode (one of {', '.join(self.modes)}), prompt (complete specialist instructions), "
             "reply (answer conversational questions directly) and use_image (boolean). "
             f"Use image ({self.name('image')}) for ordinary text-to-image requests. Use video for ordinary "
             "video requests and mesh for a 3D object. Choose a specialized alternative such as z-image "
@@ -143,7 +159,7 @@ class OmniLLM:
             obj = response.json()
         else:
             obj = self.planner(messages)
-        if not isinstance(obj, Mapping) or obj.get("mode") not in MODES:
+        if not isinstance(obj, Mapping) or obj.get("mode") not in self.modes:
             raise ValueError("Planner returned an invalid mode")
         use_image = obj.get("use_image", False)
         if not isinstance(use_image, bool):
@@ -171,14 +187,19 @@ class OmniLLM:
         }
         if capability == "video" and "image" in paths:
             capability = "far"
-        if capability not in GENERAL and capability not in TOOLS:
+        if capability not in GENERAL and capability not in self.tools:
             raise ValueError(f"Unknown capability: {capability}")
+        selection = self.profile.capabilities.get(capability)
         required = (
-            TOOLS[capability][1]
-            if capability in TOOLS
-            else ["image"]
-            if capability in ("far", "mesh", "mask", "maps")
-            else []
+            selection.required
+            if selection
+            else (
+                TOOLS[capability][1]
+                if capability in TOOLS
+                else ["image"]
+                if capability in ("far", "mesh", "mask", "maps")
+                else []
+            )
         )
         if missing := set(required) - paths.keys():
             raise ValueError("Missing inputs: " + ", ".join(sorted(missing)))
@@ -186,7 +207,7 @@ class OmniLLM:
         out.mkdir(parents=True, exist_ok=False)
         if capability in self.specialists:
             assets = self.specialists[capability].render(prompt, paths, out, seed)
-        elif capability == "maps":
+        elif capability == "maps" and not selection:
             assets = [
                 *self.generate(
                     "metric", prompt, output_dir=out / "metric", inputs=paths, seed=seed
@@ -199,8 +220,20 @@ class OmniLLM:
             env = {**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
             if "OMNI_CHAT_GPU" in env:
                 env["CUDA_VISIBLE_DEVICES"] = env["OMNI_CHAT_GPU"]
+            # Pass checkpoint choices to this worker only; concurrent runtimes stay independent.
+            overrides = dict(selection.dependencies) if selection else {}
+            if selection and selection.directory is not None:
+                overrides[selection.original] = str(selection.directory)
+            env["OMNI_WORKER_CHECKPOINTS"] = json.dumps(overrides)
+            for repo, variable in {
+                "nvidia/AnyFlow-Wan2.1-T2V-1.3B-Diffusers": "OMNI_WAN_MODEL",
+                "nvidia/AnyFlow-FAR-Wan2.1-1.3B-Diffusers": "OMNI_WAN_I2V_MODEL",
+                "google-t5/t5-large": "AUDIOGEN_T5",
+            }.items():
+                if repo in overrides:
+                    env.pop(variable, None)
             request = {
-                "mode": capability,
+                "mode": selection.backend if selection else capability,
                 "prompt": prompt,
                 "paths": paths,
                 "out": str(out),

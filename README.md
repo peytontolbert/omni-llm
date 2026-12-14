@@ -4,6 +4,48 @@ Give a language model capabilities it lacks. Your LLM handles the conversation a
 
 **The planner and each specialist are independently replaceable.** Our reference configuration pairs Gemma 4 with FLUX, Wan, TRELLIS, F5-TTS and other local models. You can keep any of those choices. This is inference-time composition: the planner and specialists keep their own weights.
 
+## Choose models in a config file
+
+Run these commands after installing Omni-LLM. The generated TOML lists all 23 reference media model selections and the planner. Edit the ones you want to change. You can also start with the partial configuration below.
+
+```bash
+omni-models init models.toml
+omni-models --config models.toml list
+omni-models --config models.toml fetch image
+omni-studio --config models.toml
+```
+
+```toml
+[planner]
+provider = "chat-completions"
+base_url = "http://localhost:11434/v1"
+model = "your-served-model"
+
+[capabilities.image]
+backend = "z-image"
+checkpoint = "./my-models/z-image-finetune"
+name = "My image generator"
+```
+
+In Python, use `runtime = OmniLLM.from_config("models.toml")`. For repeated use, set `OMNI_CONFIG` once and call `OmniLLM.from_config()`, `omni-studio`, or `omni-models list`. A plain `OmniLLM()` retains its programmatic defaults. Studio reads the file at startup. Omitted capabilities keep their reference models.
+
+- **Use your own weights with a bundled backend.** Set `checkpoint` to a local directory with the layout that backend reads. Relative paths start at the TOML file’s directory. Alternatively set `model = "publisher/repository"` and optionally `revision = "commit-or-tag"`. Use one source per entry. The generated template includes a `model` line to replace when selecting a local checkpoint.
+- **Download only the capability you selected.** An unchanged reference selection downloads pinned files. A different Hub repository or explicit revision downloads the full primary repository snapshot, whose size is shown as unknown. Separate dependencies default to pinned files. To use your own dependency, add a table such as `[capabilities.speech.dependencies]` with `"charactr/vocos-mel-24khz" = "./my-vocoder"`. A local checkpoint skips the primary download. Set a commit revision for reproducible Hub installs.
+- **Use the bundled planner with a local fine-tune.** Under `[planner]`, set `provider = "gemma"`, `gguf` and `tokenizer` to matching files. Studio starts its dense Gemma 4 planner with those paths. For other LLM architectures, use a compatible chat endpoint. A protected endpoint can read a token from the environment variable named by `api_key_env`.
+- **Use another architecture or add a capability.** Reference backends require compatible model formats. An installed Python adapter can implement another loader or call your own service. Set `adapter` to its import path and put model-specific settings under `options`. For example:
+
+```toml
+[capabilities.foley]
+name = "Foley generator"
+description = "Generate a sound effect from text"
+adapter = "my_audio_package:render"
+required = []
+[capabilities.foley.options]
+model_id = "my-org/my-sound-model"
+```
+
+The adapter receives `(prompt, inputs, output_dir, seed, **options)` and returns artifacts as described below. New capability IDs appear in Studio and the planner’s tool list. Use trusted local configs: adapter entries import executable Python. See the [editable reference template](src/omni_llm/catalog/models.toml).
+
 ## Use it in a Python project
 
 Install from GitHub with Python 3.11 or newer. The distribution is named `omni-llm` and the Python import is `omni_llm`.
@@ -66,7 +108,7 @@ To launch the same interface with your choices, expose a no-argument factory in 
 PYTHONPATH=examples OMNI_FACTORY=custom_runtime:create omni-studio
 ```
 
-The studio uses your factory for automatic routing, explicit tool selections and multi-step jobs. A custom planner lets you omit the Gemma extra and checkpoint. `omni-models` manages the bundled reference catalog. Your adapters manage their own checkpoints.
+The studio uses your factory for automatic routing, explicit tool selections and multi-step jobs. A custom planner lets you omit the Gemma extra and checkpoint. `omni-models` manages the bundled reference catalog. For an adapter entry, its implementation manages its checkpoints.
 
 ## Repository layout
 

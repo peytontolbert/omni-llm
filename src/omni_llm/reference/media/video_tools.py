@@ -5,7 +5,7 @@ import os
 import sys
 import subprocess
 from pathlib import Path
-from omni_llm.config import MODELS, SOURCES as RUNTIME
+from omni_llm.config import checkpoint_path, SOURCES as RUNTIME
 
 
 def mux_audio(video, audio, output):
@@ -55,10 +55,10 @@ def run(mode, prompt, paths, out, seed):
         cross_attn_2_type="torch_sdpa",
     )
     if mode == "flf":
-        distill = MODELS / "lightx2v/Wan2.2-Distill-Models"
+        distill = checkpoint_path("lightx2v/Wan2.2-Distill-Models")
         model = out / "wan"
         model.mkdir()
-        encoder = MODELS / "Wan-AI/Wan2.2-Animate-14B"
+        encoder = checkpoint_path("Wan-AI/Wan2.2-Animate-14B")
         for name, src in {
             "config.json": distill / "config.json",
             "google": encoder / "google",
@@ -88,7 +88,7 @@ def run(mode, prompt, paths, out, seed):
         )
         args = ["--image_path", paths["image"], "--last_frame_path", paths["end"]]
     elif mode == "animate":
-        model = MODELS / "Wan-AI/Wan2.2-Animate-14B"
+        model = checkpoint_path("Wan-AI/Wan2.2-Animate-14B")
         from decord import VideoReader
 
         pose, face = (VideoReader(paths[k]) for k in ("pose", "face"))
@@ -123,7 +123,7 @@ def run(mode, prompt, paths, out, seed):
             paths["face"],
         ]
     else:
-        model = MODELS / "Wan-AI/Wan2.2-S2V-14B"
+        model = checkpoint_path("Wan-AI/Wan2.2-S2V-14B")
         # This checkout expects a torch dtype object here. An omitted override
         # uses the same BF16 dtype as the Wan model and its VAE inputs.
         cfg.pop("vae_dtype", None)

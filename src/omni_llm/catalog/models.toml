@@ -1,0 +1,100 @@
+# Omni-LLM reference selections. Copy with: omni-models init models.toml
+# Partial configurations inherit omitted capabilities. Remove a model line
+# when setting checkpoint to a local directory in its place.
+[planner]
+provider = "gemma"
+# To use a chat endpoint, change provider to "chat-completions" and set:
+# base_url = "http://localhost:11434/v1"
+# model = "your-served-model"
+
+[capabilities.z-image]
+backend = "z-image"
+model = "Tongyi-MAI/Z-Image-Turbo"
+
+[capabilities.image]
+backend = "image"
+model = "black-forest-labs/FLUX.2-klein-9B"
+
+[capabilities.video]
+backend = "video"
+model = "nvidia/AnyFlow-Wan2.1-T2V-1.3B-Diffusers"
+
+[capabilities.far]
+backend = "far"
+model = "nvidia/AnyFlow-FAR-Wan2.1-1.3B-Diffusers"
+
+[capabilities.flf]
+backend = "flf"
+model = "lightx2v/Wan2.2-Distill-Models"
+
+[capabilities.animate]
+backend = "animate"
+model = "Wan-AI/Wan2.2-Animate-14B"
+
+[capabilities.s2v]
+backend = "s2v"
+model = "Wan-AI/Wan2.2-S2V-14B"
+
+[capabilities.hunyuan]
+backend = "hunyuan"
+model = "tencent/Hunyuan3D-2mv"
+
+[capabilities.features]
+backend = "features"
+model = "facebook/dinov3-vitl16-pretrain-lvd1689m"
+
+[capabilities.mesh]
+backend = "mesh"
+model = "microsoft/TRELLIS.2-4B"
+
+[capabilities.segment]
+backend = "segment"
+model = "facebook/sam3.1"
+
+[capabilities.detect]
+backend = "detect"
+model = "facebook/PE-Detection"
+
+[capabilities.parts]
+backend = "parts"
+model = "facebook/sapiens2-seg-0.4b"
+
+[capabilities.matte]
+backend = "matte"
+model = "facebook/sapiens2-matting-1b"
+
+[capabilities.relative]
+backend = "relative"
+model = "facebook/hyden-da2-relative-depth"
+
+[capabilities.metric]
+backend = "metric"
+model = "facebook/hyden-mogev2-metric-point"
+
+[capabilities.normal]
+backend = "normal"
+model = "facebook/hyden-mogev2-surface-normal"
+
+[capabilities.mask]
+backend = "mask"
+model = "briaai/RMBG-2.0"
+
+[capabilities.biref]
+backend = "biref"
+model = "ZhengPeng7/BiRefNet"
+
+[capabilities.sound]
+backend = "sound"
+model = "facebook/audiogen-medium"
+
+[capabilities.music]
+backend = "music"
+model = "facebook/musicgen-small"
+
+[capabilities.separate]
+backend = "separate"
+model = "facebook/sam-audio-base"
+
+[capabilities.speech]
+backend = "speech"
+model = "SWivid/F5-TTS"

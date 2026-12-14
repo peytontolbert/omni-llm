@@ -1,47 +1,118 @@
-"""List specialist downloads or fetch the pinned files for one capability."""
+"""Manage individual downloads for a model configuration."""
+
 import argparse
 import hashlib
-import json
 from pathlib import Path
 
-from omni_llm.config import MODELS
+from .config import MODELS
+from .profile import CATALOG, TEMPLATE, load_profile
+
+
+def downloads(profile, tool):
+    """Return pinned dependencies and the separately managed primary model, if any."""
+    spec = profile.capabilities.get(tool)
+    if spec and spec.adapter:
+        return [], "adapter"
+    groups = [
+        CATALOG["groups"][k] for k in CATALOG["tools"][spec.backend if spec else tool]
+    ]
+    if tool == "planner":
+        if profile.planner.get("provider") == "chat-completions":
+            return [], "endpoint"
+        groups = [
+            group
+            for group, key in zip(groups, ("gguf", "tokenizer"))
+            if key not in profile.planner
+        ]
+        return groups, "local planner files" if len(groups) != 2 else ""
+    if spec:
+        groups = [group for group in groups if group["repo"] not in spec.dependencies]
+    if spec and spec.directory is not None:
+        return [g for g in groups if g["repo"] != spec.original], (
+            f"snapshot {spec.model}@{spec.revision or 'main'} (size unknown)"
+            if spec.remote
+            else f"local {spec.checkpoint}"
+        )
+    return groups, ""
 
 
 def main():
-    catalog = json.loads((Path(__file__).parent / "catalog/models.json").read_text())
-    groups = catalog["groups"]
-    tools = catalog["tools"]
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", help="TOML model configuration (also OMNI_CONFIG).")
     sub = parser.add_subparsers(dest="action", required=True)
+    init = sub.add_parser("init")
+    init.add_argument("path", nargs="?", default="models.toml", type=Path)
     sub.add_parser("list")
-    fetch = sub.add_parser("fetch")
-    fetch.add_argument("tool", choices=sorted(tools))
-    check = sub.add_parser("check")
-    check.add_argument("tool", choices=sorted(set(tools) - {"planner"}))
+    for command in ("fetch", "check"):
+        sub.add_parser(command).add_argument("tool")
     args = parser.parse_args()
+    if args.action == "init":
+        try:
+            with args.path.open("x") as dest:
+                dest.write(TEMPLATE.read_text())
+        except FileExistsError:
+            parser.error(f"File already exists: {args.path}")
+        print(args.path)
+        return
+    profile = load_profile(args.config)
+    tools = dict.fromkeys([*CATALOG["tools"], *profile.capabilities])
+    if args.action == "list":
+        for name in tools:
+            groups, special = downloads(profile, name)
+            files = {f["sha256"]: f["bytes"] for g in groups for f in g["files"]}
+            gated = (
+                " (publisher approval required)"
+                if any(g["gated"] for g in groups)
+                else ""
+            )
+            size = f"{sum(files.values()) / 1e9:.2f} GB" if groups else ""
+            model = profile.capabilities.get(name)
+            label = model.name if model else ""
+            print(f"{name:10s} {size} {label} {special}{gated}".rstrip())
+        return
+    if args.tool not in tools:
+        parser.error(f"Unknown configured capability {args.tool}")
+    groups, special = downloads(profile, args.tool)
+    spec = profile.capabilities.get(args.tool)
+    if args.tool == "planner":
+        for key in ("gguf", "tokenizer"):
+            if key in profile.planner and not Path(profile.planner[key]).is_file():
+                parser.error(f"Missing {key}: {profile.planner[key]}")
+    if spec and spec.checkpoint and not spec.checkpoint.is_dir():
+        parser.error(f"Missing local checkpoint directory: {spec.checkpoint}")
+    if spec:
+        for directory in spec.dependencies.values():
+            if not Path(directory).is_dir():
+                parser.error(f"Missing dependency directory: {directory}")
     if args.action == "check":
-        from omni_llm.reference.media.probe import check as check_runtime
-        check_runtime(args.tool)
+        if args.tool == "planner" or (spec and spec.adapter):
+            parser.error("Runtime probing is available for reference media workers")
+        from .reference.media.probe import check
+
+        check(spec.backend if spec else args.tool)
         print("Runtime prerequisites found.")
         return
-    if args.action == "list":
-        for name, keys in tools.items():
-            files = {f["sha256"]: f["bytes"] for k in keys for f in groups[k]["files"]}
-            gated = " (publisher approval required)" if any(groups[k]["gated"] for k in keys) else ""
-            print(f"{name:10s} {sum(files.values()) / 1e9:7.2f} GB{gated}")
-        return
-    from huggingface_hub import hf_hub_download
+    if spec and spec.remote:
+        from huggingface_hub import snapshot_download
 
-    for key in tools[args.tool]:
-        group = groups[key]
+        snapshot_download(
+            spec.model, revision=spec.revision or "main", local_dir=spec.directory
+        )
+    if groups:
+        from huggingface_hub import hf_hub_download
+    for group in groups:
         for entry in group["files"]:
-            dest = hf_hub_download(group["repo"], entry["path"], revision=group["revision"],
-                                   local_dir=MODELS / group["repo"])
+            dest = hf_hub_download(
+                group["repo"],
+                entry["path"],
+                revision=group["revision"],
+                local_dir=MODELS / group["repo"],
+            )
             with open(dest, "rb") as stream:
                 actual = hashlib.file_digest(stream, "sha256").hexdigest()
             if actual != entry["sha256"]:
                 raise ValueError(f"Checksum mismatch for {dest}")
-    print(f"{args.tool} weights are ready in {MODELS}")
+    print(f"{args.tool}: {special or 'pinned checkpoint files verified'}")
 
 
 if __name__ == "__main__":

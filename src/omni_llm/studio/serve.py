@@ -30,7 +30,10 @@ def main():
         action="store_true",
         help="Install the pinned Three.js viewer with npm and exit.",
     )
+    parser.add_argument("--config", help="TOML model configuration (also OMNI_CONFIG).")
     args = parser.parse_args()
+    if args.config:
+        os.environ["OMNI_CONFIG"] = args.config
     if args.install_viewer:
         from pathlib import Path
         from shutil import copyfile
@@ -56,8 +59,12 @@ def main():
     child = None
     try:
         if local_planner:
+            planner_env = os.environ.copy()
+            for key, variable in (("gguf", "OMNI_GGUF"), ("tokenizer", "OMNI_TOKENIZER")):
+                if key in runtime.profile.planner:
+                    planner_env[variable] = runtime.profile.planner[key]
             child = subprocess.Popen(
-                [sys.executable, "-m", "omni_llm.reference.gemma.planner"]
+                [sys.executable, "-m", "omni_llm.reference.gemma.planner"], env=planner_env
             )
             while not busy(PLANNER_PORT):
                 if child.poll() is not None:

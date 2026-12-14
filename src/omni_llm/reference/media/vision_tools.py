@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 import torch
-from omni_llm.config import MODELS
+from omni_llm.config import checkpoint_path
 
 
 def mask_layers(image, masks, scores, labels, out):
@@ -52,7 +52,7 @@ def run(mode, prompt, paths, out, seed):
     if mode == "segment":
         from omni_llm.reference.media.dense import sam_session, sam_objects
 
-        ckpt = MODELS / "facebook/sam3.1/sam3.1_multiplex.pt"
+        ckpt = checkpoint_path("facebook/sam3.1/sam3.1_multiplex.pt")
         with sam_session(ckpt) as model:
             data = sam_objects(model, image, prompt)
         return mask_layers(
@@ -80,7 +80,7 @@ def run(mode, prompt, paths, out, seed):
             ]
         )
         preview.convert("RGB").save(out / "parts.png")
-        config_path = MODELS / "facebook/sapiens2-seg-0.4b/config.json"
+        config_path = checkpoint_path("facebook/sapiens2-seg-0.4b/config.json")
         names = json.loads(config_path.read_text())["id2label"]
         (out / "classes.json").write_text(json.dumps(names, indent=2))
         return [
@@ -92,7 +92,7 @@ def run(mode, prompt, paths, out, seed):
     if mode == "biref":
         from transformers import AutoModelForImageSegmentation
         from torchvision import transforms
-        root = MODELS / "ZhengPeng7/BiRefNet"
+        root = checkpoint_path("ZhengPeng7/BiRefNet")
         model = (
             AutoModelForImageSegmentation.from_pretrained(
                 root, trust_remote_code=True, local_files_only=True
@@ -125,7 +125,7 @@ def run(mode, prompt, paths, out, seed):
         for name in ("left", "back", "right"):
             if name in paths:
                 views[name] = Image.open(paths[name]).convert("RGBA")
-        pipe = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(str(MODELS / "tencent/Hunyuan3D-2mv"), subfolder="hunyuan3d-dit-v2-mv", variant="fp16", use_safetensors=True)
+        pipe = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(str(checkpoint_path("tencent/Hunyuan3D-2mv")), subfolder="hunyuan3d-dit-v2-mv", variant="fp16", use_safetensors=True)
         mesh = pipe(
             image=views,
             num_inference_steps=16,

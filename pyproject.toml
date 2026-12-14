@@ -25,4 +25,4 @@ where = ["src"]
 namespaces = false
 
 [tool.setuptools.package-data]
-omni_llm = ["catalog/models.json", "studio/web/*.html", "studio/web/package*.json"]
+omni_llm = ["catalog/models.json", "catalog/models.toml", "studio/web/*.html", "studio/web/package*.json"]
