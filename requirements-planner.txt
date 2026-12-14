@@ -1,0 +1,4 @@
+-r requirements.txt
+torch>=2.4
+gguf>=0.17
+tokenizers>=0.22,<0.23
